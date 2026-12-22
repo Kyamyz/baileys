@@ -57,6 +57,22 @@ describe('newsletterMetadata', () => {
 		expect(meta?.thread_metadata?.settings?.reaction_codes?.value).toBe('ALL')
 	})
 
+	it('recovers the newsletter JID from a binary Argo metadata fallback', async () => {
+		const error = Object.assign(new Error('WMex returned a binary Argo payload'), {
+			data: { argoBuffer: Buffer.from('newsletter: 120363000000000000@newsletter') }
+		})
+		query.mockRejectedValueOnce(error)
+
+		await expect(sock.newsletterMetadata('jid', '120363000000000000@newsletter')).resolves.toEqual({
+			id: '120363000000000000@newsletter'
+		})
+	})
+
+	it('rejects an empty newsletter lookup key before querying', async () => {
+		await expect(sock.newsletterMetadata('jid', '   ')).rejects.toThrow('Newsletter invite/JID key is required')
+		expect(query).not.toHaveBeenCalled()
+	})
+
 	it('exposes typed viewer_metadata when present', async () => {
 		query.mockResolvedValueOnce(
 			mexReply({
