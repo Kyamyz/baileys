@@ -89,9 +89,10 @@ const normalizeNewsletterLookup = (type: 'invite' | 'jid', key: string) => {
 	}
 
 	return {
-		key: type === 'invite'
-			? inviteCodeFromLink(normalizedKey)
-			: normalizedKey.replace(/^https?:\/\/[^/]+\//i, '').replace(/@newsletter$/i, '') + '@newsletter',
+		key:
+			type === 'invite'
+				? inviteCodeFromLink(normalizedKey)
+				: normalizedKey.replace(/^https?:\/\/[^/]+\//i, '').replace(/@newsletter$/i, '') + '@newsletter',
 		type: type.toUpperCase()
 	}
 }
@@ -161,11 +162,7 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 				input: normalizeNewsletterLookup(type, key)
 			}
 			try {
-				const result = await executeWMexQuery<unknown>(
-					variables,
-					QueryIds.METADATA,
-					XWAPaths.xwa2_newsletter_metadata
-				)
+				const result = await executeWMexQuery<unknown>(variables, QueryIds.METADATA, XWAPaths.xwa2_newsletter_metadata)
 				return parseNewsletterMetadata(result)
 			} catch (error) {
 				// Some recent WhatsApp Web builds return an Argo/binary WMex payload
