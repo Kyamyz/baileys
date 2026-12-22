@@ -104,7 +104,7 @@ const newsletterJidFromError = (error: unknown): string | undefined => {
 	const raw = data?.argoBuffer ?? data?.response?.content?.find(node => node?.tag === 'result')?.content
 	if (!Buffer.isBuffer(raw)) return undefined
 
-	return raw.toString('utf8').match(/(?:\\d{5,})@newsletter/)?.[0]
+	return raw.toString('utf8').match(/(?:[0-9]{5,})@newsletter/)?.[0]
 }
 
 export const makeNewsletterSocket = (config: SocketConfig) => {
