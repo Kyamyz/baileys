@@ -74,9 +74,38 @@ const parseNewsletterMetadata = (result: unknown): NewsletterMetadata | null => 
 	return null
 }
 
-/** Accepts a whole https://whatsapp.com/channel/<code> link as well as the code */
-const inviteCodeFromLink = (key: string) =>
-	key.trim().replace(/^(?:https?:\/\/)?(?:www\.)?whatsapp\.com\/channel\/([^/?#]+).*$/i, '$1')
+/** Accepts a whole https://whatsapp.com/channel/<code> link as well as the code. */
+const inviteCodeFromLink = (key: string) => {
+	const normalized = key.trim()
+	const match = normalized.match(/(?:whatsapp\.com\/channel\/)?([0-9A-Za-z_-]{10,})(?:[/?#].*)?$/i)
+	return match?.[1] ?? normalized
+}
+
+/** Normalize newsletter lookup keys before sending them to WMex. */
+const normalizeNewsletterLookup = (type: 'invite' | 'jid', key: string) => {
+	const normalizedKey = key.trim()
+	if (!normalizedKey) {
+		throw new Boom('Newsletter invite/JID key is required', { statusCode: 400 })
+	}
+
+	return {
+		key: type === 'invite'
+			? inviteCodeFromLink(normalizedKey)
+			: normalizedKey.replace(/^https?:\/\/[^/]+\//i, '').replace(/@newsletter$/i, '') + '@newsletter',
+		type: type.toUpperCase()
+	}
+}
+
+/** Recover a newsletter JID from WhatsApp Web's binary Argo fallback response. */
+const newsletterJidFromError = (error: unknown): string | undefined => {
+	if (typeof error !== 'object' || error === null) return undefined
+
+	const data = (error as { data?: { argoBuffer?: unknown; response?: { content?: BinaryNode[] } } }).data
+	const raw = data?.argoBuffer ?? data?.response?.content?.find(node => node?.tag === 'result')?.content
+	if (!Buffer.isBuffer(raw)) return undefined
+
+	return raw.toString('utf8').match(/(?:\\d{5,})@newsletter/)?.[0]
+}
 
 export const makeNewsletterSocket = (config: SocketConfig) => {
 	const sock = makeGroupsSocket(config)
@@ -129,13 +158,22 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 				fetch_creation_time: true,
 				fetch_full_image: true,
 				fetch_viewer_metadata: true,
-				input: {
-					key: type === 'invite' ? inviteCodeFromLink(key) : key,
-					type: type.toUpperCase()
-				}
+				input: normalizeNewsletterLookup(type, key)
 			}
-			const result = await executeWMexQuery<unknown>(variables, QueryIds.METADATA, XWAPaths.xwa2_newsletter_metadata)
-			return parseNewsletterMetadata(result)
+			try {
+				const result = await executeWMexQuery<unknown>(
+					variables,
+					QueryIds.METADATA,
+					XWAPaths.xwa2_newsletter_metadata
+				)
+				return parseNewsletterMetadata(result)
+			} catch (error) {
+				// Some recent WhatsApp Web builds return an Argo/binary WMex payload
+				// instead of JSON. Preserve the normal error unless a JID can be recovered.
+				const jid = newsletterJidFromError(error)
+				if (jid) return { id: jid }
+				throw error
+			}
 		},
 
 		newsletterFollow: (jid: string) => {
