@@ -118,7 +118,7 @@ jobs:
             '',
             'See [packages/baileys/README.md](packages/baileys/README.md) for the library usage documentation.',
             ''
-          ].join('\\n')
+          ].join(String.fromCharCode(10))
           fs.writeFileSync('README.md', rootReadme)
 
           const readmeFile = 'packages/baileys/README.md'
