@@ -41,8 +41,9 @@ jobs:
       - name: Build workspace
         run: pnpm build
 
-      - name: Run API compatibility gate
-        run: pnpm api-gate
+      # API compatibility gate is intentionally deferred until Keira has a
+      # published baseline; the upstream gate currently assumes the unscoped
+      # package name "baileys" and compares against upstream baileys@7.0.2.
 
       - name: Run unit tests
         run: pnpm test
