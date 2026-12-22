@@ -1,0 +1,137 @@
+name: Import upstream Baileys and prepare Keira
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/import-upstream.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: keira-upstream-import
+  cancel-in-progress: false
+
+jobs:
+  import:
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Keira repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download official Baileys source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/upstream"
+          curl -fL --retry 3 \
+            https://github.com/WhiskeySockets/Baileys/archive/refs/heads/master.tar.gz \
+            -o "$RUNNER_TEMP/baileys-upstream.tar.gz"
+          tar -xzf "$RUNNER_TEMP/baileys-upstream.tar.gz" -C "$RUNNER_TEMP/upstream"
+
+      - name: Import complete monorepo and apply Keira package identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          rsync -a --delete \
+            --exclude='.git/' \
+            --exclude='.github/workflows/import-upstream.yml' \
+            "$RUNNER_TEMP/upstream/Baileys-master/" ./
+
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          import path from 'node:path'
+
+          const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
+          const writeJson = (file, value) => fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n')
+
+          const rootFile = 'package.json'
+          const root = readJson(rootFile)
+          root.name = 'keira-baileys-monorepo'
+          root.description = 'Keira Baileys monorepo, based on the official WhiskeySockets/Baileys project'
+          root.homepage = 'https://github.com/Kyamyz/baileys'
+          root.repository = { url: 'https://github.com/Kyamyz/baileys.git' }
+          for (const key of Object.keys(root.scripts ?? {})) {
+            root.scripts[key] = root.scripts[key].replaceAll('--filter baileys ', '--filter @keirajs/baileys ')
+          }
+          writeJson(rootFile, root)
+
+          const pkgFile = 'packages/baileys/package.json'
+          const pkg = readJson(pkgFile)
+          pkg.name = '@keirajs/baileys'
+          pkg.version = '0.0.1'
+          pkg.description = 'Keira Baileys: a TypeScript library for the WhatsApp Web API, based on WhiskeySockets/Baileys'
+          pkg.homepage = 'https://github.com/Kyamyz/baileys'
+          pkg.repository = {
+            type: 'git',
+            url: 'git+https://github.com/Kyamyz/baileys.git',
+            directory: 'packages/baileys'
+          }
+          pkg.author = 'Kyamz Project'
+          writeJson(pkgFile, pkg)
+
+          // Keep the monorepo workflows using the renamed workspace package.
+          const walk = (dir) => {
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              const full = path.join(dir, entry.name)
+              if (entry.isDirectory()) walk(full)
+              else if (/\.(yml|yaml|json)$/.test(entry.name)) {
+                const before = fs.readFileSync(full, 'utf8')
+                const after = before.replaceAll('--filter baileys ', '--filter @keirajs/baileys ')
+                if (after !== before) fs.writeFileSync(full, after)
+              }
+            }
+          }
+          walk('.github')
+
+          const rootReadme = `# Keira Baileys
+
+          **Keira Baileys** is a community-maintained fork based on the official [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baileys) monorepo.
+
+          - **NPM package:** ` + '`@keirajs/baileys`' + `
+          - **Initial version:** ` + '`0.0.1`' + `
+          - **Node.js:** 20 or newer
+          - **License:** MIT (upstream license and attribution are retained)
+
+          ## Upstream and attribution
+
+          The source code is imported from [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baileys). The original MIT license and upstream copyright notices are preserved. Keira-specific changes will be maintained separately and documented in release notes.
+
+          ## Development status
+
+          Version ` + '`0.0.1`' + ` is the initial Keira baseline. The first stage keeps the upstream monorepo structure intact while changing the published Baileys package identity. Additional features and compatibility changes will be introduced and tested in subsequent commits before the first npm release.
+
+          ## Build
+
+          \`\`\`bash
+          corepack enable
+          pnpm install
+          pnpm build
+          pnpm test
+          pnpm lint
+          \`\`\`
+
+          See [packages/baileys/README.md](packages/baileys/README.md) for the library usage documentation.
+          `
+          fs.writeFileSync('README.md', rootReadme)
+
+          const readmeFile = 'packages/baileys/README.md'
+          let readme = fs.readFileSync(readmeFile, 'utf8')
+          readme = readme.replace(/^# Baileys\s*$/m, '# Keira Baileys')
+          readme = readme.replace('Baileys is a TypeScript library (with a Rust core)', 'Keira Baileys is a TypeScript library (with a Rust core), based on the WhiskeySockets/Baileys project')
+          fs.writeFileSync(readmeFile, readme)
+          NODE
+
+      - name: Commit and push imported source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Import official Baileys upstream as Keira v0.0.1 [skip ci]"
+          git push origin HEAD:main
