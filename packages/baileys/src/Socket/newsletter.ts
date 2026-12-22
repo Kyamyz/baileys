@@ -153,7 +153,7 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 			)
 		},
 
-		newsletterMetadata: async (type: 'invite' | 'jid', key: string) => {
+		newsletterMetadata: async (type: 'invite' | 'jid', key: string): Promise<NewsletterMetadata | null> => {
 			const variables = {
 				fetch_creation_time: true,
 				fetch_full_image: true,
@@ -171,7 +171,7 @@ export const makeNewsletterSocket = (config: SocketConfig) => {
 				// Some recent WhatsApp Web builds return an Argo/binary WMex payload
 				// instead of JSON. Preserve the normal error unless a JID can be recovered.
 				const jid = newsletterJidFromError(error)
-				if (jid) return { id: jid }
+				if (jid) return { id: jid } as NewsletterMetadata
 				throw error
 			}
 		},
